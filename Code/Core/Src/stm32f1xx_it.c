@@ -47,16 +47,23 @@
 #define SPICount 20
 
 //FlagRegister's Flag Definition
-#define ValidPacket 	(1 << 0)
-#define SPIResponseWait (1 << 1)
-#define CRCTransmit 	(1 << 2)
-#define TransmitE 		(1 << 3)
-#define TransmitF 		(1 << 4)
-#define Transmity 		(1 << 5)
-#define Transmite 		(1 << 6)
+#define ValidPacket 		(1 << 0)
+#define SPIResponseWait 	(1 << 1)
+#define CRCTransmit 		(1 << 2)
+#define SPIResponseReceived (1 << 3)
+#define TransmitE 			(1 << 4)
+#define TransmitF 			(1 << 5)
+#define Transmity 			(1 << 6)
+#define Transmite 			(1 << 7)
+#define TransmitY			(1 << 8)
+#define TransmitLF			(1 << 9)
 
 //Flag Register
-extern volatile uint8_t FlagRegister;
+extern volatile uint16_t FlagRegister;
+//Used to enter LineFeed after Response completes
+//SPIReceiveBuffer is used to receive Response from the SD Card
+extern uint8_t SPIReceiveBuffer[SPICount];
+extern uint8_t SPITransmitCounter;
 //CRC7 registers where CRC7 will be modified for SD Card's specifications
 extern uint8_t TxCRC7;
 extern uint8_t RxCRC7;
@@ -75,10 +82,13 @@ extern uint8_t RxCRC7;
 //(This DMA needs to be in one-pulse mode)
 void DMA1_Channel2_IRQHandler (void)
 {
-	//(XXX only disables DMA for now)
+	//Disables SPI Rx's DMA
 	DMA1->IFCR = DMA_IFCR_CTCIF2;
 	DMA1_Channel2->CCR &= ~DMA_CCR_EN;
-	//(XXX Yet to provide a correct CRC sequence after initial Testing - WIP)
+	//Setting flag to send response back to User
+	FlagRegister |= SPIResponseReceived;
+	//Enters LineFeed after the last Response byte
+	SPIReceiveBuffer[SPITransmitCounter] = 0x0A;
 }
 
 //SPI1-Tx DMA's ISR:
@@ -91,6 +101,17 @@ void DMA1_Channel3_IRQHandler (void)
 	//(XXX untested, and doesn't have initialization stage)
 	TxCRC7 = (SPI1->TXCRCR << 1) + 1;
 	FlagRegister |= CRCTransmit;
+}
+
+//USART1-Tx DMA's ISR:
+//(This DMA needs to be in one-pulse mode)
+void DMA1_Channel4_IRQHandler (void)
+{
+	//Clears Interrupt flag and disables DMA
+	DMA1->IFCR = DMA_IFCR_CTCIF3;
+	DMA1_Channel4->CCR &= ~DMA_CCR_EN;
+	//Set flag to transmit a 'Y' indicating UART Tx success
+	FlagRegister |= TransmitY;
 }
 
 //UART1-Rx DMA's ISR:
