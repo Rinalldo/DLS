@@ -66,7 +66,6 @@ extern uint8_t SPIReceiveBuffer[SPICount];
 extern uint8_t SPITransmitCounter;
 //CRC7 registers where CRC7 will be modified for SD Card's specifications
 extern uint8_t TxCRC7;
-extern uint8_t RxCRC7;
 
 /* USER CODE END PV */
 
@@ -85,10 +84,9 @@ void DMA1_Channel2_IRQHandler (void)
 	//Disables SPI Rx's DMA
 	DMA1->IFCR = DMA_IFCR_CTCIF2;
 	DMA1_Channel2->CCR &= ~DMA_CCR_EN;
+
 	//Setting flag to send response back to User
 	FlagRegister |= SPIResponseReceived;
-	//Enters LineFeed after the last Response byte
-	SPIReceiveBuffer[SPITransmitCounter] = 0x0A;
 }
 
 //SPI1-Tx DMA's ISR:
@@ -98,9 +96,6 @@ void DMA1_Channel3_IRQHandler (void)
 	//Clears Interrupt flag and disables DMA
 	DMA1->IFCR = DMA_IFCR_CTCIF3;
 	DMA1_Channel3->CCR &= ~DMA_CCR_EN;
-	//(XXX untested, and doesn't have initialization stage)
-	TxCRC7 = (SPI1->TXCRCR << 1) + 1;
-	FlagRegister |= CRCTransmit;
 }
 
 //USART1-Tx DMA's ISR:
@@ -108,8 +103,9 @@ void DMA1_Channel3_IRQHandler (void)
 void DMA1_Channel4_IRQHandler (void)
 {
 	//Clears Interrupt flag and disables DMA
-	DMA1->IFCR = DMA_IFCR_CTCIF3;
+	DMA1->IFCR = DMA_IFCR_CTCIF4;
 	DMA1_Channel4->CCR &= ~DMA_CCR_EN;
+	USART1->CR3 &= ~USART_CR3_DMAT;
 	//Set flag to transmit a 'Y' indicating UART Tx success
 	FlagRegister |= TransmitY;
 }
