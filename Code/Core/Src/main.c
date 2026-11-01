@@ -43,38 +43,243 @@
 
 /* USER CODE BEGIN PV */
 
-//Maximum allocated byte value for UART and SPI
+//Maximum allocated byte value for UART
 #define UARTCount 20
-#define SPICount 20
 
 //FlagRegister's Flag Definition
 #define ValidPacket 		(1 << 0)
-#define SPIResponseWait 	(1 << 1)
-#define CRCTransmit 		(1 << 2)
-#define SPIResponseReceived (1 << 3)
-#define TransmitE 			(1 << 4)
-#define TransmitF 			(1 << 5)
-#define Transmity 			(1 << 6)
-#define Transmite 			(1 << 7)
-#define TransmitY			(1 << 8)
-#define TransmitLF			(1 << 9)
+#define SPIReceiveComplete	(1 << 1)
+#define SPITransmitComplete	(1 << 2)
+#define SPIReceiveError		(1 << 3)
+#define SPIIdleState		(1 << 4)
+#define SPIReadError		(1 << 5)
+#define SPINotIdle			(1 << 6)
+#define SPIWriteError		(1 << 7)
 
 //Flag Register
-volatile uint16_t FlagRegister;
+volatile uint16_t FlagRegister = 0;
 //UARTReceiveBuffer is used to receive Data, No. of SPI Rx bytes, and LineFeed
 uint8_t UARTReceiveBuffer[UARTCount];
 //UARTTransmitBuffer is used to send the Response back to User
 uint8_t UARTTransmitBuffer[UARTCount];
-//SPIReceiveBuffer is used to receive Response from the SD Card
-uint8_t SPIReceiveBuffer[SPICount];
+//SPIReceiveBuffer is used to receive data bytes from the SD Card
+uint8_t SPIReceiveBuffer[514];
 //SPITransmitBuffer is used to Transmit SPI Commands to the SD Card
-uint8_t SPITransmitBuffer[SPICount];
-//Carries counter value for SPI Rx's DMA ISR
-volatile uint8_t SPITransmitCounter;
+//uint8_t SPITransmitBuffer[514];
+//SPIReceiveBuffer is used to receive Response from the SD Card
+uint8_t SPIResponseBuffer[6];
 
-const uint8_t TxCharacters[16] = "0123456789ABCDEF";
-//CRC7 registers where CRC7 will be modified for SD Card's specifications
-uint8_t TxCRC7, RxCRC7;
+uint8_t SPIInit[48] = {0x40, 0x00, 0x00, 0x00, 0x00, 0x95, //[0] - CMD0
+					   0x48, 0x00, 0x00, 0x01, 0xA5, 0x69, //[1] - CMD8
+					   0x77, 0x00, 0x00, 0x00, 0x00, 0x65, //[2] - CMD55
+					   0x69, 0x40, 0x00, 0x00, 0x00, 0x77, //[3] - ACMD41
+					   0x7A, 0x00, 0x00, 0x00, 0x00, 0xFD, //[4] - CMD58
+					   0X51, 0x00, 0x00, 0x00, 0x00, 0xFF, //[5] - CMD17
+					   0x58, 0x00, 0x00, 0x00, 0x00, 0xFF, //[6] - CMD24
+					   0x4D, 0x00, 0x00, 0x00, 0x00, 0xFF};//[7] - CMD13
+
+//Dummy byte used for SPIReadBlock
+const uint8_t DummyByte = 0xFF;
+
+//Test values for SPIWriteBlock:
+uint8_t SPITransmitBuffer[512] = {
+		0x12,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,
+		0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0xAA,0x21
+};
+
+//SPITransmit is used to send Command data from SPIInit, indexed by the argument Index
+void SPITransmit (uint8_t Index)
+{
+	//Changing Index argument into actual index corresponding the start of command
+	Index *= 6;
+	//Sending the 6 bytes of command with CS LOW:
+	GPIOA->BSRR = GPIO_BSRR_BR15;
+	for (uint8_t i = Index; i < (Index + 6); i++)
+	{
+		while (!(SPI1->SR & SPI_SR_TXE));
+		SPI1->DR = SPIInit[i];
+	}
+
+}
+
+//SPIReceive is used to receive Response from SD Card, with no of bytes given by the argument Bytes
+void SPIReceive (uint8_t Bytes)
+{
+	uint8_t ByteCounter = 0;
+	//ByteCounter increments each time the received bytes is actual response, and breaks the loop when ByteCounter = Bytes
+	while (ByteCounter != Bytes)
+	{
+		while (!(SPI1->SR & SPI_SR_TXE));
+		SPI1->DR = 0xFF;
+		while (!(SPI1->SR & SPI_SR_RXNE));
+		uint8_t SPIBuffer = SPI1->DR;
+		if ((SPIBuffer != 0xFF) || (FlagRegister & ValidPacket))
+		{
+			FlagRegister |= ValidPacket;
+			SPIResponseBuffer[ByteCounter] = SPIBuffer;
+			ByteCounter++;
+		}
+	}
+
+	//Once all the response bytes are stored in SPIResponseBuffer: clearing the used flags
+	FlagRegister &= ~ValidPacket;
+	//Sending a 0xFF with CS HIGH for clock synchronization
+	GPIOA->BSRR = GPIO_BSRR_BS15;
+	while (!(SPI1->SR & SPI_SR_TXE));
+	SPI1->DR = 0xFF;
+}
+
+//SPIReadBlock is used to store data from the SD Card to SPIReceiveBuffer, with SD Card's Sector is selected by the argument Sector
+void SPIReadBlock (uint32_t Sector)
+{
+	//Clearing the flags used in this function, and setting the address bytes in the CMD17 argument
+	FlagRegister &= ~(SPIIdleState | SPIReadError);
+	uint8_t SPIReadBuffer = 0xFF;
+	for (uint8_t i = 0; i < 4; i++) SPIInit[34 - i] = (uint8_t) ((Sector >> (i  * 8)) & 0xFF);
+	//Transmitting CMD17 (Read Single Block)
+	SPITransmit(5);
+
+	//Loops until SD Card sends a Start token, while handling R1 response:
+	while (SPIReadBuffer != 0xFE)
+	{
+		while (!(SPI1->SR & SPI_SR_TXE));
+		SPI1->DR = 0xFF;
+		while (!(SPI1->SR & SPI_SR_RXNE));
+		SPIReadBuffer = SPI1->DR;
+
+		//Checks for Data Error token, and only checks when R1 response is received and is not in Idle State: Sets SPIReadError and exits function
+		if ((FlagRegister & SPINotIdle) && (SPIReadBuffer <= 0x0F))
+		{
+			FlagRegister &= ~SPINotIdle;
+			FlagRegister |= SPIReadError;
+			goto SPIReadBlockEND;
+		}
+
+		//Checks if R1 response is received and is in Idle State: Sets SPIIdleState flag and exits function
+		else if (SPIReadBuffer == 0x01)
+		{
+			FlagRegister |= SPIIdleState;
+			goto SPIReadBlockEND;
+		}
+		//Checks if R1 response is received and is not in Idle State: Sets SPINotIdle flag for the first IF condition
+		else if (SPIReadBuffer == 0x00) FlagRegister |= SPINotIdle;
+	}
+
+	//When SD Card send a Start token: Set both DMAs of SPI:
+	//SPI1-Rx's DMA is set to receive 512 bytes and store them to SPIReceiveBuffer
+	DMA1_Channel2->CNDTR = 512;
+	DMA1_Channel2->CCR |= DMA_CCR_EN;
+	//SPI1-Tx's DMA is set to transmit 0xFF to SPI1 DR, 512 times (for SPI to send clock pulses)
+	DMA1_Channel3->CNDTR = 512;
+	DMA1_Channel3->CMAR = (uint32_t) & (DummyByte);
+	DMA1_Channel3->CCR = DMA_CCR_PL_1 |
+						 DMA_CCR_DIR  |
+						 DMA_CCR_TCIE |
+						 DMA_CCR_EN;
+	//Wait until all the data is sent and received by the DMA
+	while (!(FlagRegister & SPIReceiveComplete));
+
+	//Receive 2 more bytes from the SD Card as CRC16 (discarded)
+	SPIReceive(2);
+
+	//Clearing both DMA flags used in this function
+	FlagRegister &= ~(SPIReceiveComplete | SPITransmitComplete);
+
+	SPIReadBlockEND:;
+}
+
+//SPIReadBlock is used to write data from SPITransmitBuffer to the SD Card, with SD Card's Sector is selected by the argument Sector
+void SPIWriteBlock (uint32_t Sector)
+{
+	//Clearing the flags used in this function, and setting the address bytes in the CMD24 argument
+	FlagRegister &= ~(SPIIdleState | SPIWriteError);
+	uint8_t SPIWriteBuffer = 0xFF;
+	for (uint8_t i = 0; i < 4; i++) SPIInit[40 - i] = (uint8_t) ((Sector >> (i * 8)) & 0xFF);
+	//Transmitting CMD24 (Write Single Block):
+	SPITransmit(6);
+
+	//Performs SPIReceive function, without sending synchronization sequence
+	while (SPIWriteBuffer != 0x00)
+	{
+		while (!(SPI1->SR & SPI_SR_TXE));
+		SPI1->DR = 0xFF;
+		while (!(SPI1->SR & SPI_SR_RXNE));
+		SPIWriteBuffer = SPI1->DR;
+		if (SPIWriteBuffer == 0x01)
+		{
+			FlagRegister |= SPIIdleState;
+			goto SPIWriteBlockEND;
+		}
+	}
+
+	//Sending 1 more dummy byte for delay to the SD Card driver:
+	while (!(SPI1->SR & SPI_SR_TXE));
+	SPI1->DR = 0xFF;
+	//Sending a Start token to the card:
+	while (!(SPI1->SR & SPI_SR_TXE));
+	SPI1->DR = 0xFE;
+
+	//SPI1-Tx's DMA is set to transmit bytes from SPITransmitBuffer to SPI1 DR, 512 times
+	DMA1_Channel3->CNDTR = 512;
+	DMA1_Channel3->CMAR = (uint32_t) & (SPITransmitBuffer);
+	DMA1_Channel3->CCR = DMA_CCR_PL_1 |
+						 DMA_CCR_PL_0 |
+						 DMA_CCR_MINC |
+						 DMA_CCR_DIR  |
+						 DMA_CCR_TCIE |
+						 DMA_CCR_EN;
+	//Wait until all the bytes are sent by the DMA
+	while (!(FlagRegister & SPITransmitComplete));
+	//Clearing flags used by DMA
+	FlagRegister &= ~SPITransmitComplete;
+
+	//Loops until a Data Response token with Data Accepted bit is received:
+	while (SPIWriteBuffer != 0x05)
+	{
+		while (!(SPI1->SR & SPI_SR_TXE));
+		SPI1->DR = 0xFF;
+		while (!(SPI1->SR & SPI_SR_RXNE));
+		SPIWriteBuffer = (SPI1->DR & 0x1F);
+		//If the Data Response token returns error: Set SPIWriteError flag and exit function
+		if ((SPIWriteBuffer < 0x10) && (SPIWriteBuffer != 0x05))
+		{
+			FlagRegister |= SPIWriteError;
+			goto SPIWriteBlockEND;
+		}
+	}
+
+	//Loops until 0xFF is being sent by the card (card sends 00 until data is written):
+	while (SPIWriteBuffer != 0xFF)
+	{
+		while (!(SPI1->SR & SPI_SR_TXE));
+		SPI1->DR = 0xFF;
+		while (!(SPI1->SR & SPI_SR_RXNE));
+		SPIWriteBuffer = SPI1->DR;
+	}
+
+	//Transmitting CMD13 (Check Status) and receiving an R2 response:
+	SPITransmit(7);
+	SPIReceive(2);
+	//If the 16 bit response is not clear (has some error): Set SPIWriteError flag and exit loop:
+	if ((SPIResponseBuffer[0] != 0x00) ||
+		(SPIResponseBuffer[1] != 0x00))	FlagRegister |= SPIWriteError;
+
+	SPIWriteBlockEND:;
+}
 
 /* USER CODE END PV */
 
@@ -138,271 +343,133 @@ int main(void)
   MX_GPIO_Init();
   /* USER CODE BEGIN 2 */
 
-  //Enabling Clock for DMA1, USART1, SPI1, GPIOA and AFIO
+  //Enabling Clock for DMA1, USART1, SPI1, GPIOB, GPIOA and AFIO
   RCC->AHBENR |= RCC_AHBENR_DMA1EN;
-  RCC->APB2ENR |= RCC_APB2ENR_USART1EN |
+  RCC->APB2ENR |= //RCC_APB2ENR_USART1EN |
 		  	  	  RCC_APB2ENR_SPI1EN   |
+				  RCC_APB2ENR_IOPBEN   |
 		  	  	  RCC_APB2ENR_IOPAEN   |
 		  	  	  RCC_APB2ENR_AFIOEN;
 
-  //Setting GPIOA pins as:	A5 (SCK) 	- AF O/P (Push-Pull)
-  //						A6 (MISO) 	- I/P 	 (Floating)
-  //						A7 (MOSI) 	- AF O/P (Push-Pull)
+  //Setting GPIOA pins as:	B3 (SCK) 	- AF O/P (Push-Pull)
+  //						B4 (MISO) 	- I/P 	 (Floating)
+  //						B5 (MOSI) 	- AF O/P (Push-Pull)
+  //						A15 (CS)	- GP O/P (Push-Pull)
   //						A9 (TX) 	- AF O/P (Push-Pull)
   //						A10 (RX) 	- I/P 	 (Floating)
-  GPIOA->CRL &= ~(GPIO_CRL_CNF5_0 | GPIO_CRL_CNF7_0);
-  GPIOA->CRL |=  (GPIO_CRL_CNF5_1 | GPIO_CRL_MODE5_0 | GPIO_CRL_CNF7_1 | GPIO_CRL_MODE7_0);
-  GPIOA->CRH &= ~GPIO_CRH_CNF9_0;
-  GPIOA->CRH |=  GPIO_CRH_CNF9_1 | GPIO_CRH_MODE9_0;
+  GPIOA->CRH &= ~(GPIO_CRH_CNF9_Msk | GPIO_CRH_CNF15_Msk);
+  GPIOA->CRH |=  (GPIO_CRH_CNF9_1 | GPIO_CRH_MODE9_0 | GPIO_CRH_MODE15_0);
+  GPIOB->CRL &= ~(GPIO_CRL_CNF2_Msk |GPIO_CRL_CNF3_Msk | GPIO_CRL_CNF5_Msk);
+  GPIOB->CRL |=  (GPIO_CRL_MODE2_0 |GPIO_CRL_CNF3_1 | GPIO_CRL_MODE3_0 | GPIO_CRL_CNF5_1 | GPIO_CRL_MODE5_0);
+  //Remapping SPI1's pins
+  AFIO->MAPR |= AFIO_MAPR_SPI1_REMAP;
 
   //Setting DMA1 for SPI1-Rx: Memory Address - SPIReceiveBuffer, Very High Priority, Memory Increment, Peripheral - Memory and TC Interrupt Enable
   //(Counter value will be determined by the last value in UARTReceiveBuffer)
-  DMA1_Channel2->CMAR = (uint32_t)& SPIReceiveBuffer[1];
-  DMA1_Channel2->CPAR = (uint32_t)&(SPI1->DR);
+  DMA1_Channel2->CMAR = (uint32_t) & (SPIReceiveBuffer);
+  DMA1_Channel2->CPAR = (uint32_t) & (SPI1->DR);
   DMA1_Channel2->CCR |= DMA_CCR_PL_1 |
 		  	  	  	    DMA_CCR_PL_0 |
 						DMA_CCR_MINC |
 						DMA_CCR_TCIE;
 
-  //Setting DMA1 for SPI1-Tx: Memory Address - SPITransmitBuffer, Very High Priority, Memory Increment, Memory - Peripheral and TC Interrupt Enable
-  //(Counter value will be determined by the index value of '\n' in UARTReceiverBuffer)
-  DMA1_Channel3->CMAR = (uint32_t)&(SPITransmitBuffer);
-  DMA1_Channel3->CPAR = (uint32_t)&(SPI1->DR);
-  DMA1_Channel3->CCR |= DMA_CCR_PL_1 |
-		  	  	  	    DMA_CCR_PL_0 |
-						DMA_CCR_MINC |
-						DMA_CCR_DIR  |
-						DMA_CCR_TCIE;
+  //Setting DMA1 for SPI1-Tx: Only Peripheral Address is constant (since SPI1-Tx DMA is being used by both SPIReadBlock and SPIWriteBlock)
+  DMA1_Channel3->CPAR = (uint32_t) & (SPI1->DR);
 
-  //Setting DMA1 for USART1-Tx: Memory Address - UARTTransmitBuffer, High Priority, Memory Increment and TC Interrupt Enable
-  DMA1_Channel5->CMAR = (uint32_t)&(UARTTransmitBuffer);
-  DMA1_Channel5->CPAR = (uint32_t)&(USART1->DR);
-  DMA1_Channel5->CCR |= DMA_CCR_PL_1 |
-					  DMA_CCR_MINC |
-					  DMA_CCR_TCIE;
-
-  //Setting DMA1 for USART1-Rx: Memory Address - UARTReceiveBuffer, Counter value - UARTCount, High Priority, Memory Increment and TC Interrupt Enable
-  DMA1_Channel5->CNDTR = UARTCount;
-  DMA1_Channel5->CMAR = (uint32_t)&(UARTReceiveBuffer);
-  DMA1_Channel5->CPAR = (uint32_t)&(USART1->DR);
-  DMA1_Channel5->CCR |= DMA_CCR_PL_1 |
-						DMA_CCR_MINC |
-						DMA_CCR_TCIE |
-						DMA_CCR_EN;
-
-  //Setting USART1: UART mode, Baud rate - 115200, No Parity bit, DMA1 Enabled, Tx Enabled, Rx Enabled, USART1 Enabled
-  USART1->BRR |= (4 << USART_BRR_DIV_Mantissa_Pos) |
-		  	  	 (5 << USART_BRR_DIV_Fraction_Pos);
-  USART1->CR3 |= USART_CR3_DMAR;
-  USART1->CR1 |= USART_CR1_UE 	  |
-		  	  	 USART_CR1_TE 	  |
-				 USART_CR1_RE;
-
-  //Setting SPI1: Fsck = 4MHz, Master mode, NSS Disabled, CRC Enabled, TxDMA Enabled, RxDMA Enabled, SPI1 Enabled
-  //(Error Interrupt is removed as it's done manually)
+  //Setting SPI1: Fsck = 250KHz, Master mode, NSS ignored & disabled, CRC Enabled, TxDMA Enabled, RxDMA Enabled, SPI1 Enabled
   SPI1->CR2 |= SPI_CR2_TXDMAEN |
 		  	   SPI_CR2_RXDMAEN;
-  SPI1->CR1 |= //SPI_CR1_CRCEN |
-		  	   SPI_CR1_SPE	 |
+  SPI1->CR1 |= SPI_CR1_SSM  |
+		  	   SPI_CR1_SSI  |
+			   SPI_CR1_SPE  |
+		  	   SPI_CR1_BR_2 |
 			   SPI_CR1_MSTR;
 
   //Enabling IRQs:
   NVIC_EnableIRQ(DMA1_Channel2_IRQn);
   NVIC_EnableIRQ(DMA1_Channel3_IRQn);
-  NVIC_EnableIRQ(DMA1_Channel4_IRQn);
-  NVIC_EnableIRQ(DMA1_Channel5_IRQn);
+
+  //SD Card synchronization handler:
+  //Sends 10 dummy bytes to the SD Card, while CS is HIGH:
+  GPIOA->BSRR = GPIO_BSRR_BS15;
+  for (uint8_t i = 0; i < 10; i++)
+  {
+	  while (!(SPI1->SR & SPI_SR_TXE));
+	  SPI1->DR = 0xFF;
+  }
+
+  CMD0:
+  //Sends 10 dummy bytes to the SD Card, while CS is LOW: prevents any unfinished response reads after MCU reset (except SPIReadBlock)
+  GPIOA->BSRR = GPIO_BSRR_BR15;
+  for (uint8_t i = 0; i < 10; i++)
+  {
+	  while (!(SPI1->SR & SPI_SR_TXE));
+	  SPI1->DR = 0xFF;
+  }
+
+  //Transmitting CMD0 (Idle State) and receiving an R1 response:
+  SPITransmit(0);
+  SPIReceive(1);
+  //if SD Card returns to Idle State: Proceed, else perform CMD0 sequence again
+  if (SPIResponseBuffer[0] != 0x01) goto CMD0;
+
+  //Transmitting CMD8 (2.7-3.3V range; A5 echo) and receiving an R7 response:
+  SPITransmit(1);
+  SPIReceive(5);
+  //if SD Card remains in Idle State; accepts voltage range; and echos back: Proceed, else perform CMD0 sequence again
+  if ((SPIResponseBuffer[0] != 0x01) ||
+	  (SPIResponseBuffer[3] != 0x01) ||
+	  (SPIResponseBuffer[4] != 0xA5)) goto CMD0;
+
+  ACMD41:
+  //Transmitting CMD55 (Application Command) and receiving an R1 response:
+  SPITransmit(2);
+  SPIReceive(1);
+  //If SD Card only remains in Idle State or leaves: Proceed, else perform CMD0 sequence again
+  if (SPIResponseBuffer[0] > 0x01) goto CMD0;
+
+  //Transmitting ACMD41 (Host Capacity Support) and receiving an R1 response:
+  SPITransmit(3);
+  SPIReceive(1);
+  //If SD Card leaves Idle State: Proceed, else perform ACMD41 sequence again
+  if ((SPIResponseBuffer[0] != 0x00)) goto ACMD41;
+
+  //Transmitting CMD58 (Read OCR) and receiving an R3 response:
+  SPITransmit(4);
+  SPIReceive(5);
+  //If SD Card is Initialized and is High Capacity: Proceed, else perform CMD0 sequence again
+  if ((SPIResponseBuffer[0] != 0x00) ||
+	 (!(SPIResponseBuffer[1] & (1 << 6)))) goto CMD0;
+
+  //DataTransferMode: Switching SPI's Fsck to 4MHz
+  SPI1->CR1 &= ~SPI_CR1_BR_2;
+
+  //Performing a SPIReadBlock function:
+  CMD17:
+  SPIReadBlock(1);
+  //If SPIReadBlock found the SD Card in Idle State: Perform CMD0 sequence again
+  if (FlagRegister & SPIIdleState) goto CMD0;
+  //If SPIReadBlock received a Data Error token: Perform CMD17 sequence again
+  if (FlagRegister & SPIReadError) goto CMD17;
+
+  //Performing a SPIWriteBlock function:
+  CMD24:
+  SPIWriteBlock(1);
+  //If SPIWriteBlock found the SD Card in Idle State: Perform CMD0 sequence again
+  if (FlagRegister & SPIIdleState) goto CMD0;
+  //If SPIWriteBlock received a bad Data Response token, or bad Response from CMD13: Perform CMD24 sequence again
+  if (FlagRegister & SPIWriteError) goto CMD24;
+
+  //Indication through LED, that the SPI Read and Write functions were performed successfully
+  GPIOB->BSRR = GPIO_BSRR_BS2;
 
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
 
-  //Initial conditions for Variables
-  uint8_t UARTCounter = UARTCount, UARTIndex, DMACounter, SPIBusyCheck;
   while (1)
   {
-	  //If SPI Transmitted all the commands, and yet to send CRC7 byte
-	  if (FlagRegister & CRCTransmit)
-	  {
-		  //(XXX WIP)
-		  //while (spitx is free)
-		  //transmit crc7
-	  }
-
-	  //If SD Card is not busy and is sending valid data:
-	  if (FlagRegister & SPIResponseWait)
-	  {
-		  //loops until SD Card isn't busy, or UART receives new command:
-		  //(UART receiving new command is added to prevent Infinite loop when MISO not receiving data)
-		  while (1)
-		  {
-			  //Waits until either SPI Tx is ready to transfer, or UART receives new command:
-			  while (!(SPI1->SR & SPI_SR_TXE) && (UARTCounter == DMA1_Channel5->CNDTR));
-			  if (UARTCounter != DMA1_Channel5->CNDTR) break;
-			  //Sends NOP byte to SD Card to Receive Response
-			  SPI1->DR = 0xFF;
-			  //Waits until either SPI Rx receives Response, or UART receives new command:
-			  while (!(SPI1->SR & SPI_SR_RXNE) && (UARTCounter == DMA1_Channel5->CNDTR));
-			  //Using Buffer to not receive next data
-			  SPIBusyCheck = SPI1->DR;
-			  //Breaks if the Response is not busy (0xFF):
-			  if (SPIBusyCheck != 0xFF) break;
-		  }
-		  //PC reaches here if SOME response is received:so the data is sent to SPIReceiveBuffer[0]
-		  SPIReceiveBuffer[0] = SPIBusyCheck;
-		  //If the response is valid from the User, Enable DMA, else just end the buffer with LineFeed
-		  if (DMA1_Channel2->CNDTR != 0) DMA1_Channel2->CCR |= DMA_CCR_EN;
-		  else SPIReceiveBuffer[1] = 0x0A;
-		  //Clears SPIResponseWait
-		  FlagRegister &= ~SPIResponseWait;
-	  }
-
-	  //DMACounter is used for safety to avoid DMA updates affecting If condition until it completes
-	  DMACounter = DMA1_Channel5->CNDTR;
-
-	  //If UART received any Data at all:
-	  if (UARTCounter != DMACounter)
-	  {
-		  UARTIndex = UARTCount - (DMACounter + 1); //UARTCounter;
-		  //If the Latest Data received, a LineFeed (which means, the end of packet):
-		  if (UARTReceiveBuffer[UARTIndex] == 0x0A)
-		  {
-			  //Resets and USART DMA (so that, the next UART Rx will be at USARTReceiveBuffer[0])
-			  DMA1_Channel5->CCR &= ~DMA_CCR_EN;
-			  DMA1_Channel5->CNDTR = UARTCount;
-			  DMA1_Channel5->CCR |= DMA_CCR_EN;
-			  //Indication that UART Received some data
-			  FlagRegister |= ValidPacket |
-					  	  	  Transmity;
-
-			  //j here will be the Counter Value for SPI1-Tx DMA
-			  uint8_t j = 0, l;
-			  TxCRC7 = 0;
-			  //Loops by 3 steps (Since each Byte is expected to be in 'XX ' format):
-			  for (uint8_t i = 0; i <= (UARTIndex - 2); i += 3)
-			  {
-				  //If Each Byte packet is Hex characters, while last byte in Byte packet is ' ':
-				  if (((UARTReceiveBuffer[i] >= '0' && UARTReceiveBuffer[i] <= '9') ||
-					   (UARTReceiveBuffer[i] >= 'A' && UARTReceiveBuffer[i] <= 'F')) &&
-					  ((UARTReceiveBuffer[i+1] >= '0' && UARTReceiveBuffer[i+1] <= '9') ||
-					   (UARTReceiveBuffer[i+1] >= 'A' && UARTReceiveBuffer[i+1] <= 'F')) &&
-					   (UARTReceiveBuffer[i+2] == ' ' || UARTReceiveBuffer[i+2] == '\n'))
-				  {
-					  //Following Code converts the Byte packets into actual Hex values:
-					  if (UARTReceiveBuffer[i+1] < 'A') SPITransmitBuffer[j] = UARTReceiveBuffer[i+1] - 0x30;
-					  else SPITransmitBuffer[j] = UARTReceiveBuffer[i+1] - 0x37;
-					  if (UARTReceiveBuffer[i] < 'A') l = UARTReceiveBuffer[i] - 0x30;
-					  else l = UARTReceiveBuffer[i] - 0x37;
-					  for (uint8_t k = 0; k < l; k++) SPITransmitBuffer[j] += 0x10;
-
-					  //Calculating CRC7:
-					  for (int8_t m = 7; m >= 0; m--)
-					  {
-						  //Left-shifting CRC by 1
-						  TxCRC7 = TxCRC7 << 1;
-						  //If (CRC's MSB) XOR (Data's bits: 7-0) is 1: XOR CRC and Polynomial
-						  if ((TxCRC7 >> 7) ^ ((SPITransmitBuffer[j] >> m) & 1)) TxCRC7 ^= 0x09;
-					  }
-					  //Clearing 8th bit of CRC
-					  TxCRC7 &= 0x7F;
-				  }
-				  //If Any of the Byte packet is not of the format, Fails the entire Packet
-				  else FlagRegister &= ~ValidPacket;
-				  j++;
-			  }
-			  //Last step for TxCRC: Left-Shifting by 1 and OR with End bit (1)
-			  SPITransmitBuffer[j] = (TxCRC7 << 1) | 1;
-
-			  //If All the above Byte packets are in format:
-			  if (FlagRegister & ValidPacket)
-			  {
-				  //Enable SPI1-Tx with the Counter value + 1 (DMA will also send the CRC)
-				  SPITransmitCounter = j;
-				  DMA1_Channel3->CNDTR = SPITransmitCounter + 1;
-				  DMA1_Channel3->CCR |= DMA_CCR_EN;
-				  //Only set SPI1-Rx with the Counter value (Because, SPI needs to ignore bytes when SD Card is busy)
-				  //(Counter is decremented by 1 as the first byte is stored by the SPIResponseWait handler)
-				  DMA1_Channel2->CNDTR = SPITransmitBuffer[j] - 1;
-				  FlagRegister |= SPIResponseWait;
-			  }
-			  //If the packet is not in format, waits and prints 'e'
-			  else FlagRegister |= Transmite;
-		  }
-		  //Updates UART Counter for the next IF condition
-		  UARTCounter = DMACounter;
-	  }
-
-	  //If SPIResponse is fully Received:
-	  if (FlagRegister & SPIResponseReceived)
-	  {
-		  //Convert hex Response to UART values:
-		  if (SPIReceiveBuffer[SPITransmitCounter] == 0x0A)
-		  {
-			  uint8_t l = 0;
-			  for (uint8_t i = 0; i <= SPITransmitCounter; i++)
-			  {
-				  uint8_t j = TxCharacters[(SPIReceiveBuffer[i] >> 4)], k = TxCharacters[(SPIReceiveBuffer[i] & 0xF0)];
-				  UARTTransmitBuffer[l++] = j;
-				  UARTTransmitBuffer[l++] = k;
-				  UARTTransmitBuffer[l++] = ' ';
-			  }
-			  UARTTransmitBuffer[l] = '\n';
-		  }
-
-		  //Enable USART1-Tx DMA
-		  DMA1_Channel4->CCR |= DMA_CCR_EN;
-		  //Clear flag
-		  FlagRegister &= ~SPIResponseReceived;
-	  }
-
-	  //If UART Tx is free:
-	  if (USART1->SR & USART_SR_TXE)
-	  {
-		  //If the following controller Response is sent, enters a LineFeed:
-		  if (FlagRegister & TransmitLF)
-		  {
-			  FlagRegister &= ~TransmitLF;
-			  USART1->DR = '\n';
-		  }
-		  //If packet from User received some data with LineFeed:
-		  else if (FlagRegister & Transmity)
-		  {
-			  FlagRegister &= ~Transmity;
-			  USART1->DR = 'y';
-			  FlagRegister |= TransmitLF;
-		  }
-		  //If there is an error in SPI side (ELSE IF since all use same nested IF condition):
-		  else if (FlagRegister & TransmitE)
-		  {
-		  	  FlagRegister &= ~TransmitE;
-		  	  USART1->DR = 'E';
-			  FlagRegister |= TransmitLF;
-		  }
-		  //If there is an error in UART side (Data Override):
-		  else if (FlagRegister & TransmitF)
-		  {
-			  FlagRegister &= ~TransmitF;
-			  USART1->DR = 'F';
-			  FlagRegister |= TransmitLF;
-		  }
-		  //If there is an error in UART side (Invalid Format):
-		  else if (FlagRegister & Transmite)
-		  {
-			  FlagRegister &= ~Transmite;
-		  	  USART1->DR = 'e';
-			  FlagRegister |= TransmitLF;
-		  }
-		  //If SD Card's response is sent to User:
-		  else if (FlagRegister & TransmitY)
-		  {
-			  FlagRegister &= ~TransmitY;
-			  USART1->DR = 'Y';
-			  FlagRegister |= TransmitLF;
-		  }
-		  //(XXX WIP)If there is an error in SPI side (CRC Error):
-
-		  //(XXX WIP)If SD Card response's CRC is correct:
-	  }
 
     /* USER CODE END WHILE */
 

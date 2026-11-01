@@ -48,15 +48,8 @@
 
 //FlagRegister's Flag Definition
 #define ValidPacket 		(1 << 0)
-#define SPIResponseWait 	(1 << 1)
-#define CRCTransmit 		(1 << 2)
-#define SPIResponseReceived (1 << 3)
-#define TransmitE 			(1 << 4)
-#define TransmitF 			(1 << 5)
-#define Transmity 			(1 << 6)
-#define Transmite 			(1 << 7)
-#define TransmitY			(1 << 8)
-#define TransmitLF			(1 << 9)
+#define SPIReceiveComplete	(1 << 1)
+#define SPITransmitComplete	(1 << 2)
 
 //Flag Register
 extern volatile uint16_t FlagRegister;
@@ -66,7 +59,6 @@ extern uint8_t SPIReceiveBuffer[SPICount];
 extern uint8_t SPITransmitCounter;
 //CRC7 registers where CRC7 will be modified for SD Card's specifications
 extern uint8_t TxCRC7;
-extern uint8_t RxCRC7;
 
 /* USER CODE END PV */
 
@@ -85,10 +77,9 @@ void DMA1_Channel2_IRQHandler (void)
 	//Disables SPI Rx's DMA
 	DMA1->IFCR = DMA_IFCR_CTCIF2;
 	DMA1_Channel2->CCR &= ~DMA_CCR_EN;
-	//Setting flag to send response back to User
-	FlagRegister |= SPIResponseReceived;
-	//Enters LineFeed after the last Response byte
-	SPIReceiveBuffer[SPITransmitCounter] = 0x0A;
+
+	//Setting SPI receive complete flag
+	FlagRegister |= SPIReceiveComplete;
 }
 
 //SPI1-Tx DMA's ISR:
@@ -98,35 +89,36 @@ void DMA1_Channel3_IRQHandler (void)
 	//Clears Interrupt flag and disables DMA
 	DMA1->IFCR = DMA_IFCR_CTCIF3;
 	DMA1_Channel3->CCR &= ~DMA_CCR_EN;
-	//(XXX untested, and doesn't have initialization stage)
-	TxCRC7 = (SPI1->TXCRCR << 1) + 1;
-	FlagRegister |= CRCTransmit;
+
+	//Setting SPI transmit complete flag
+	FlagRegister |= SPITransmitComplete;
 }
 
-//USART1-Tx DMA's ISR:
-//(This DMA needs to be in one-pulse mode)
-void DMA1_Channel4_IRQHandler (void)
-{
-	//Clears Interrupt flag and disables DMA
-	DMA1->IFCR = DMA_IFCR_CTCIF3;
-	DMA1_Channel4->CCR &= ~DMA_CCR_EN;
-	//Set flag to transmit a 'Y' indicating UART Tx success
-	FlagRegister |= TransmitY;
-}
-
-//UART1-Rx DMA's ISR:
-//(This DMA needs to be active all the time for Data reception from the User)
-//(Reaching this ISR indicates that the Data from the user is either exceeds the maximum UARTReceiveBuffer size, or User never entered LineFeed)
-void DMA1_Channel5_IRQHandler(void)
-{
-	//Clears Interrupt flag and resets DMA with Maximum Counter value
-	DMA1->IFCR = DMA_IFCR_CTCIF5;
-	DMA1_Channel5->CCR &= ~DMA_CCR_EN;
-	DMA1_Channel5->CNDTR = UARTCount;
-	DMA1_Channel5->CCR |= DMA_CCR_EN;
-	//Sets flag to Transmit a 'F' indicating error Data Override
-	FlagRegister |= TransmitF;
-}
+////USART1-Tx DMA's ISR:
+////(This DMA needs to be in one-pulse mode)
+//void DMA1_Channel4_IRQHandler (void)
+//{
+//	//Clears Interrupt flag and disables DMA
+//	DMA1->IFCR = DMA_IFCR_CTCIF4;
+//	DMA1_Channel4->CCR &= ~DMA_CCR_EN;
+//	USART1->CR3 &= ~USART_CR3_DMAT;
+//	//Set flag to transmit a 'Y' indicating UART Tx success
+//	FlagRegister |= TransmitY;
+//}
+//
+////UART1-Rx DMA's ISR:
+////(This DMA needs to be active all the time for Data reception from the User)
+////(Reaching this ISR indicates that the Data from the user is either exceeds the maximum UARTReceiveBuffer size, or User never entered LineFeed)
+//void DMA1_Channel5_IRQHandler(void)
+//{
+//	//Clears Interrupt flag and resets DMA with Maximum Counter value
+//	DMA1->IFCR = DMA_IFCR_CTCIF5;
+//	DMA1_Channel5->CCR &= ~DMA_CCR_EN;
+//	DMA1_Channel5->CNDTR = UARTCount;
+//	DMA1_Channel5->CCR |= DMA_CCR_EN;
+//	//Sets flag to Transmit a 'F' indicating error Data Override
+//	FlagRegister |= TransmitF;
+//}
 
 /* USER CODE END 0 */
 
