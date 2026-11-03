@@ -60,13 +60,7 @@
 
 //Flag Register
 extern volatile uint16_t FlagRegister;
-//Used to enter LineFeed after Response completes
-//SPIReceiveBuffer is used to receive Response from the SD Card
-extern uint8_t SPIReceiveBuffer[SPICount];
-extern uint8_t SPITransmitCounter;
-//CRC7 registers where CRC7 will be modified for SD Card's specifications
-extern uint8_t TxCRC7;
-extern uint8_t RxCRC7;
+
 
 /* USER CODE END PV */
 
@@ -78,54 +72,10 @@ extern uint8_t RxCRC7;
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-//SPI1-Rx DMA's ISR:
-//(This DMA needs to be in one-pulse mode)
-void DMA1_Channel2_IRQHandler (void)
+void EXTI15_10_IRQHandler(void)
 {
-	//Disables SPI Rx's DMA
-	DMA1->IFCR = DMA_IFCR_CTCIF2;
-	DMA1_Channel2->CCR &= ~DMA_CCR_EN;
-	//Setting flag to send response back to User
-	FlagRegister |= SPIResponseReceived;
-	//Enters LineFeed after the last Response byte
-	SPIReceiveBuffer[SPITransmitCounter] = 0x0A;
-}
-
-//SPI1-Tx DMA's ISR:
-//(This DMA needs to be in one-pulse mode)
-void DMA1_Channel3_IRQHandler (void)
-{
-	//Clears Interrupt flag and disables DMA
-	DMA1->IFCR = DMA_IFCR_CTCIF3;
-	DMA1_Channel3->CCR &= ~DMA_CCR_EN;
-	//(XXX untested, and doesn't have initialization stage)
-	TxCRC7 = (SPI1->TXCRCR << 1) + 1;
-	FlagRegister |= CRCTransmit;
-}
-
-//USART1-Tx DMA's ISR:
-//(This DMA needs to be in one-pulse mode)
-void DMA1_Channel4_IRQHandler (void)
-{
-	//Clears Interrupt flag and disables DMA
-	DMA1->IFCR = DMA_IFCR_CTCIF3;
-	DMA1_Channel4->CCR &= ~DMA_CCR_EN;
-	//Set flag to transmit a 'Y' indicating UART Tx success
-	FlagRegister |= TransmitY;
-}
-
-//UART1-Rx DMA's ISR:
-//(This DMA needs to be active all the time for Data reception from the User)
-//(Reaching this ISR indicates that the Data from the user is either exceeds the maximum UARTReceiveBuffer size, or User never entered LineFeed)
-void DMA1_Channel5_IRQHandler(void)
-{
-	//Clears Interrupt flag and resets DMA with Maximum Counter value
-	DMA1->IFCR = DMA_IFCR_CTCIF5;
-	DMA1_Channel5->CCR &= ~DMA_CCR_EN;
-	DMA1_Channel5->CNDTR = UARTCount;
-	DMA1_Channel5->CCR |= DMA_CCR_EN;
-	//Sets flag to Transmit a 'F' indicating error Data Override
-	FlagRegister |= TransmitF;
+	EXTI->PR = EXTI_PR_PR11;
+	GPIOB->ODR ^= GPIO_ODR_ODR2;
 }
 
 /* USER CODE END 0 */
