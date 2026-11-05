@@ -61,6 +61,10 @@
 //Flag Register
 extern volatile uint16_t FlagRegister;
 
+extern uint8_t ImageBuffer[];
+
+
+
 
 /* USER CODE END PV */
 
@@ -72,10 +76,32 @@ extern volatile uint16_t FlagRegister;
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-void EXTI15_10_IRQHandler(void)
+void DMA1_Channel6_IRQHandler (void)
 {
-	EXTI->PR = EXTI_PR_PR11;
-	GPIOB->ODR ^= GPIO_ODR_ODR2;
+	if (DMA1->ISR & DMA_ISR_HTIF6)
+	{
+		DMA1->IFCR = DMA_IFCR_CHTIF6;
+		FlagRegister |= ProcessBegin;
+	}
+	else
+	{
+		DMA1->IFCR = DMA_IFCR_CTCIF6;
+		DMA1_Channel6->CCR &= ~DMA_CCR_EN;
+	}
+}
+
+void DMA1_Channel7_IRQHandler (void)
+{
+	if (DMA1->ISR & DMA_ISR_HTIF7)
+	{
+		DMA1->IFCR = DMA_IFCR_CHTIF7;
+		DMA1_Channel6->CCR |= DMA_CCR_EN;
+	}
+	else
+	{
+		DMA1->IFCR = DMA_IFCR_CTCIF7;
+		DMA1_Channel7->CCR &= ~DMA_CCR_EN;
+	}
 }
 
 /* USER CODE END 0 */

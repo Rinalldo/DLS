@@ -43,10 +43,6 @@
 
 /* USER CODE BEGIN PV */
 
-//Maximum allocated byte value for UART and SPI
-#define UARTCount 20
-#define SPICount 20
-
 //FlagRegister's Flag Definition
 
 
@@ -80,7 +76,18 @@
 
 //Flag Register
 volatile uint16_t FlagRegister;
-uint8_t VGABuffer[1280];
+//uint8_t Image[2400];
+uint8_t VGABuffer[2560];
+//uint8_t  ImageBuffer[320/*XXX YET TO DETERMINE*/];
+uint8_t ImageByte = 0,ImageBit = 0,BlurCounter = 0,R1,G1,R2,G2,R3,G3;
+uint16_t B1,B2,B3;
+
+#define CLKRC			0x11
+#define COM7			0x12
+#define COM15			0x40
+#define COM17			0x42
+#define SCALING_XSC		0x70
+#define SCALING_DCWCTR	0x72
 
 /* USER CODE END PV */
 
@@ -93,6 +100,38 @@ static void MX_GPIO_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+void CameraInit ()
+{ //(XXX NEED TO ADD CAMWRITEREAD() FOR READING DATA AFTER WRITING TO CHECK IF IT'S RESPONDING & HAVING THE RIGHT DATA)
+	//(com3 for downscale settings;href for interrupt delay handling;com14 for downscaling)
+	//USE EXTERNAL CLOCK ITSELF: (use clkrc[5:0] for prescale)
+	CamWrite (CLKRC, 0x80 | (1 << 6));
+	//ENABLING COLOR BAR TO TEST FOR PCLK & RGB565: (set to VGA)
+	CamWrite (COM7, 0x00 | 0x06);
+	//RGB565
+	CamWrite (COM15, 0xC0 | (1 << 4));
+	//enable color bar
+	CamWrite (COM17, 0x00 | (1 << 3));
+	//Test bar selection 1
+	CamWrite (SCALING_XSC, 0x3A | (1 << 7));
+//	//QVGA downscaling
+//	CamWrite (SCALING_DCWCTR, 0x11 | (1 << 4) | (1 << 0));
+}
+
+void CamWrite (uint8_t Address, uint8_t Data)
+{
+	I2C1->CR1 |= I2C_CR1_START;
+	while (!(I2C1->SR1 & I2C_SR1_SB));
+	I2C1->DR = 0x42;
+	while (!(I2C1->SR1 & I2C_SR1_ADDR));
+	(void) I2C1->SR2;
+	while (!(I2C1->SR1 & I2C_SR1_TXE));
+	I2C1->DR = Address;
+	while (!(I2C1->SR1 & I2C_SR1_TXE));
+	I2C1->DR = Data;
+	while (!(I2C1->SR1 & I2C_SR1_BTF));
+	I2C1->CR1 |= I2C_CR1_STOP;
+}
 
 /* USER CODE END 0 */
 
@@ -163,11 +202,11 @@ int main(void)
   GPIOB->CRH |=  (GPIO_CRH_CNF8_Msk | GPIO_CRH_CNF9_Msk | GPIO_CRH_CNF10_1 |
 				  GPIO_CRH_MODE8_Msk | GPIO_CRH_MODE9_Msk | GPIO_CRH_MODE10_Msk);
 
-  AFIO->EXTICR[2] = AFIO_EXTICR3_EXTI11_PB;
+//  AFIO->EXTICR[2] = AFIO_EXTICR3_EXTI11_PB;
   AFIO->MAPR |= AFIO_MAPR_TIM2_REMAP_1;
 
-  EXTI->IMR = EXTI_IMR_MR11;
-  EXTI->RTSR = EXTI_RTSR_TR11;
+//  EXTI->IMR = EXTI_IMR_MR11;
+//  EXTI->RTSR = EXTI_RTSR_TR11;
 
   TIM2->DIER = TIM_DIER_TDE  |
 		  	   TIM_DIER_CC4DE;
@@ -181,27 +220,42 @@ int main(void)
   TIM2->CCR3 = 0;
   TIM2->CR1 = TIM_CR1_CEN;
 
+  DMA1_Channel6->CNDTR = 1280;
+  DMA1_Channel6->CPAR = (uint32_t) & (VGABuffer[1280]);
+  DMA1_Channel6->CMAR = (uint32_t) & (VGABuffer);
+  DMA1_Channel6->CCR = DMA_CCR_MEM2MEM |
+		  	  	  	   DMA_CCR_PL_1    |
+					   DMA_CCR_MINC    |
+					   DMA_CCR_PINC	   |
+					   DMA_CCR_TCIE;
+
   DMA1_Channel7->CNDTR = 1280;
   DMA1_Channel7->CPAR = (uint32_t) & (GPIOA->IDR);
   DMA1_Channel7->CMAR = (uint32_t) & (VGABuffer);
   DMA1_Channel7->CCR = DMA_CCR_PL_1 |
 		  	  	  	   DMA_CCR_PL_0 |
 					   DMA_CCR_MINC |
-					   DMA_CCR_TCIE |
-					   DMA_CCR_EN;
+					   DMA_CCR_HTIE |
+					   DMA_CCR_TCIE;
 
-//(XXX Inside loop during DMA complete)uint16_t c = __builtin_bswap16(*(uint16_t *)&(a[i]));
-//r=(c>>11);
-//g=(c>>5)&0x1f;
-//b= c & 0x1f;
+  I2C1->CR2 = 0x1010;
+  I2C1->CCR = I2C_CCR_FS   |
+		  	  I2C_CCR_DUTY |
+		  	  (1 << I2C_CCR_CCR_Pos);
+  I2C1->TRISE = (3 << I2C_TRISE_TRISE_Pos);
+  I2C1->CR1 = I2C_CR1_PE;
 
+  CameraInit();
 
+  //XXX Continue here:
 
 //  //Enabling IRQs:
 //  NVIC_EnableIRQ(DMA1_Channel2_IRQn);
 //  NVIC_EnableIRQ(DMA1_Channel3_IRQn);
 //  NVIC_EnableIRQ(DMA1_Channel4_IRQn);
 //  NVIC_EnableIRQ(DMA1_Channel5_IRQn);
+  NVIC_EnableIRQ(DMA1_Channel6_IRQn);
+  NVIC_EnableIRQ(DMA1_Channel7_IRQn);
 
   /* USER CODE END 2 */
 
@@ -210,6 +264,52 @@ int main(void)
 
   while (1)
   {
+//	  if (FlagRegister & ProcessBegin)
+//	  {
+//		  for (uint8_t i = 0; i < 1278; i += 2)
+//		  {
+//			  B1 = __builtin_bswap16(*(uint16_t *) & (VGABuffer[i]));
+//			  G1 = (B1 >> 5) & 0x2F;
+//			  R1 = (B1 >> 11);
+//			  B1 &= 0x001F;
+//			  B2 = __builtin_bswap16(*(uint16_t *) & (VGABuffer[i + 2]));
+//			  G2 = (B2 >> 5) & 0x2F;
+//			  R2 = (B2 >> 11);
+//			  B2 &= 0x001F;
+//			  B3 = __builtin_bswap16(*(uint16_t *) & (VGABuffer[i + 1280]));
+//			  G3 = (B3 >> 5) & 0x2F;
+//			  R3 = (B3 >> 11);
+//			  B3 &= 0x001F;
+//
+//			  if 	  ((R1 > (R2 + Threshold)) || (R2 > (R1 + Threshold))) ImageBuffer[ImageByte] |= (1 << ImageBit);
+//			  else if ((G1 > (G2 + Threshold)) || (G2 > (G1 + Threshold))) ImageBuffer[ImageByte] |= (1 << ImageBit);
+//			  else if ((B1 > (B2 + Threshold)) || (B2 > (B1 + Threshold))) ImageBuffer[ImageByte] |= (1 << ImageBit);
+//			  else if ((R1 > (R3 + Threshold)) || (R3 > (R1 + Threshold))) ImageBuffer[ImageByte] |= (1 << ImageBit);
+//			  else if ((G1 > (G3 + Threshold)) || (G3 > (G1 + Threshold))) ImageBuffer[ImageByte] |= (1 << ImageBit);
+//			  else if ((B1 > (B3 + Threshold)) || (B3 > (B1 + Threshold))) ImageBuffer[ImageByte] |= (1 << ImageBit);
+//
+//			  if (ImageBit == 7)
+//			  {
+//				  ImageBit = 0;
+//				  ImageByte++;
+//			  }
+//			  else ImageBit++;
+//		  }
+//		  BlurCounter++;
+//		  FlagRegister &= ~ProcessBegin;
+//	  }
+//
+//	  if (BlurCounter == 4)//When received 4 Rows of Data bytes
+//	  {
+//		  BlurCounter = 0;//, ImageBit = 0,ImageByte = 0;
+//		  for (uint8_t i = 0; i < 80; i++)
+//		  {
+//			  uint8_t PixelCount = ((ImageBuffer[i] & 0xF0) +
+//					  	  	  	    (ImageBuffer[i + 80] & 0xF0) +
+//									(ImageBuffer[i + 160] & 0xF0) +
+//									(ImageBuffer[i + 240] & 0xF0)) & 0x0F;
+//		  }
+//	  }
 
     /* USER CODE END WHILE */
 
