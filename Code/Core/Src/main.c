@@ -45,39 +45,43 @@
 
 //FlagRegister's Flag Definition
 
+#define ImageWidth 	1280
+#define ImageHeight	480
 
 #define XCLK				12 //(In MHz)
 
-#if		XCLK == 18
-//	uint8_t Prescale = 0;
-	uint8_t Reload = 1;
-#elif 	XCLK == 12
+//#if		XCLK == 18
+////	uint8_t Prescale = 0;
+//	uint8_t Reload = 1;
+//#elif 	XCLK == 12
 //	uint8_t Prescale = 0;
 	uint8_t Reload = 2;
-#elif 	XCLK == 9
-//	uint8_t Prescale = 0;
-	uint8_t Reload = 3;
-#elif 	XCLK == 6
-//	uint8_t Prescale = 0;
-	uint8_t Reload = 5;
-#elif 	XCLK == 4
-//	uint8_t Prescale = 0;
-	uint8_t Reload = 8;
-#elif 	XCLK == 3
-//	uint8_t Prescale = 0;
-	uint8_t Reload = 11;
-#elif 	XCLK == 2
-//	uint8_t Prescale = 0;
-	uint8_t Reload = 17;
-#elif 	XCLK == 1
-//	uint8_t Prescale = 0;
-	uint8_t Reload = 35;
-#endif
+//#elif 	XCLK == 9
+////	uint8_t Prescale = 0;
+//	uint8_t Reload = 3;
+//#elif 	XCLK == 6
+////	uint8_t Prescale = 0;
+//	uint8_t Reload = 5;
+//#elif 	XCLK == 4
+////	uint8_t Prescale = 0;
+//	uint8_t Reload = 8;
+//#elif 	XCLK == 3
+////	uint8_t Prescale = 0;
+//	uint8_t Reload = 11;
+//#elif 	XCLK == 2
+////	uint8_t Prescale = 0;
+//	uint8_t Reload = 17;
+//#elif 	XCLK == 1
+////	uint8_t Prescale = 0;
+//	uint8_t Reload = 35;
+//#endif
 
 //Flag Register
+#define FrameStart		(1 << 0)
+#define RowStart		(1 << 1)
 volatile uint16_t FlagRegister;
 //uint8_t Image[2400];
-uint8_t VGABuffer[2560];
+uint8_t VGABuffer[ImageWidth * 2];
 //uint8_t  ImageBuffer[320/*XXX YET TO DETERMINE*/];
 uint8_t ImageByte = 0,ImageBit = 0,BlurCounter = 0,R1,G1,R2,G2,R3,G3;
 uint16_t B1,B2,B3;
@@ -101,11 +105,81 @@ static void MX_GPIO_Init(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
+void Delay ()
+{
+	TIM3->CR1 |= TIM_CR1_CEN;
+	while (!(TIM3->SR & TIM_SR_CC1IF));
+	TIM3->SR &= ~TIM_SR_CC1IF;
+}
+
+void CamWrite (uint8_t SubAddress, uint8_t Data)
+{
+	Delay();
+	GPIOB->BSRR = GPIO_BSRR_BR7;
+	Delay();
+	GPIOB->BSRR = GPIO_BSRR_BR6;
+	Delay();
+	uint8_t Address = 0x42;
+	for (uint8_t i = 0; i < 9; i++)
+	{
+		if ((Address & (1 << (7 - i))) || (i == 8)) GPIOB->BSRR = GPIO_BSRR_BS7;
+		else GPIOB->BSRR = GPIO_BSRR_BR7;
+		Delay();
+		GPIOB->BSRR = GPIO_BSRR_BS6;
+		Delay();
+		GPIOB->BSRR = GPIO_BSRR_BR6;
+	}
+	for (uint8_t i = 0; i < 9; i++)
+	{
+		if ((SubAddress & (1 << (7 - i))) || (i == 8)) GPIOB->BSRR = GPIO_BSRR_BS7;
+		else GPIOB->BSRR = GPIO_BSRR_BR7;
+		Delay();
+		GPIOB->BSRR = GPIO_BSRR_BS6;
+		Delay();
+		GPIOB->BSRR = GPIO_BSRR_BR6;
+	}
+	for (uint8_t i = 0; i < 9; i++)
+	{
+		if ((Data & (1 << (7 - i))) || (i == 8)) GPIOB->BSRR = GPIO_BSRR_BS7;
+		else GPIOB->BSRR = GPIO_BSRR_BR7;
+		Delay();
+		GPIOB->BSRR = GPIO_BSRR_BS6;
+		Delay();
+		GPIOB->BSRR = GPIO_BSRR_BR6;
+	}
+	Delay();
+	GPIOB->BSRR = GPIO_BSRR_BS6;
+	Delay();
+	GPIOB->BSRR = GPIO_BSRR_BS7;
+	Delay();
+}
+
+//	CamWriteStart:
+//	while (I2C1->SR2 & I2C_SR2_BUSY);
+//	I2C1->CR1 |= I2C_CR1_START;
+//	while (!(I2C1->SR1 & I2C_SR1_SB));
+//	I2C1->DR = 0x42;
+//	while (!(I2C1->SR1 & I2C_SR1_AF))
+//	{
+//		if (I2C1->SR1 & I2C_SR1_BERR)
+//		{
+//			I2C1->CR1 |= I2C_CR1_STOP;
+//			goto CamWriteStart;
+//		}
+//	}
+//	I2C1->SR1 &= ~I2C_SR1_AF;//(void) I2C1->SR2;
+////	while (!(I2C1->SR1 & I2C_SR1_TXE));
+//	I2C1->DR = Address;
+//	while (!(I2C1->SR1 & I2C_SR1_TXE));
+//	I2C1->DR = Data;
+//	while (!(I2C1->SR1 & I2C_SR1_BTF));
+//	I2C1->CR1 |= I2C_CR1_STOP;
+
 void CameraInit ()
 { //(XXX NEED TO ADD CAMWRITEREAD() FOR READING DATA AFTER WRITING TO CHECK IF IT'S RESPONDING & HAVING THE RIGHT DATA)
 	//(com3 for downscale settings;href for interrupt delay handling;com14 for downscaling)
-	//USE EXTERNAL CLOCK ITSELF: (use clkrc[5:0] for prescale)
-	CamWrite (CLKRC, 0x80 | (1 << 6));
+	//Prescale = FXCLK/12 = 1MHz
+	CamWrite (CLKRC, 0x80 | (5 << 0));
 	//ENABLING COLOR BAR TO TEST FOR PCLK & RGB565: (set to VGA)
 	CamWrite (COM7, 0x00 | 0x06);
 	//RGB565
@@ -116,21 +190,6 @@ void CameraInit ()
 	CamWrite (SCALING_XSC, 0x3A | (1 << 7));
 //	//QVGA downscaling
 //	CamWrite (SCALING_DCWCTR, 0x11 | (1 << 4) | (1 << 0));
-}
-
-void CamWrite (uint8_t Address, uint8_t Data)
-{
-	I2C1->CR1 |= I2C_CR1_START;
-	while (!(I2C1->SR1 & I2C_SR1_SB));
-	I2C1->DR = 0x42;
-	while (!(I2C1->SR1 & I2C_SR1_ADDR));
-	(void) I2C1->SR2;
-	while (!(I2C1->SR1 & I2C_SR1_TXE));
-	I2C1->DR = Address;
-	while (!(I2C1->SR1 & I2C_SR1_TXE));
-	I2C1->DR = Data;
-	while (!(I2C1->SR1 & I2C_SR1_BTF));
-	I2C1->CR1 |= I2C_CR1_STOP;
 }
 
 /* USER CODE END 0 */
@@ -184,77 +243,82 @@ int main(void)
   /* USER CODE BEGIN 2 */
 
   RCC->AHBENR |= RCC_AHBENR_DMA1EN;
-  RCC->APB1ENR |= RCC_APB1ENR_I2C1EN |
+  RCC->APB1ENR |= //RCC_APB1ENR_I2C1EN |
+		  	  	  RCC_APB1ENR_TIM3EN |
 		  	  	  RCC_APB1ENR_TIM2EN;
   RCC->APB2ENR |= RCC_APB2ENR_IOPBEN |
 		  	  	  RCC_APB2ENR_IOPAEN |
 		  	  	  RCC_APB2ENR_AFIOEN;
 
   //Setting GPIOA pins as:	A[7:0](DATA)- FL I/P (Floating)
-  //						B8 (SCL) 	- AF O/P (Open-Drain)
-  //						B9 (SDA) 	- AF O/P (Open-Drain)
+  //						B6 (SCL) 	- AF O/P (Open-Drain)
+  //						B7 (SDA) 	- AF O/P (Open-Drain)
   //						B10 (XCLK) 	- AF O/P (Push-Pull)
   //						B11 (PCLK) 	- FL I/P (Floating)
   //						B2 (LED) 	- GP O/P (Push-Pull)
-  GPIOB->CRL &= ~(GPIO_CRL_CNF2_Msk);
-  GPIOB->CRL |=  (GPIO_CRL_MODE2_Msk);
+  GPIOB->CRL &= ~(GPIO_CRL_CNF2_Msk | GPIO_CRL_CNF6_Msk | GPIO_CRL_CNF7_Msk);
+  GPIOB->CRL |=  (GPIO_CRL_MODE2_Msk | GPIO_CRL_MODE6_Msk | GPIO_CRL_MODE7_Msk);
   GPIOB->CRH &= ~(GPIO_CRH_CNF10_Msk);
-  GPIOB->CRH |=  (GPIO_CRH_CNF8_Msk | GPIO_CRH_CNF9_Msk | GPIO_CRH_CNF10_1 |
-				  GPIO_CRH_MODE8_Msk | GPIO_CRH_MODE9_Msk | GPIO_CRH_MODE10_Msk);
+  GPIOB->CRH |=  (GPIO_CRH_CNF10_1 | GPIO_CRH_MODE10_Msk);
 
-//  AFIO->EXTICR[2] = AFIO_EXTICR3_EXTI11_PB;
+  GPIOB->BSRR = GPIO_BSRR_BS6 | GPIO_BSRR_BS7;
+
+  AFIO->EXTICR[2] = AFIO_EXTICR1_EXTI1_PB |
+		  	  	   	AFIO_EXTICR1_EXTI0_PB;
   AFIO->MAPR |= AFIO_MAPR_TIM2_REMAP_1;
 
-//  EXTI->IMR = EXTI_IMR_MR11;
-//  EXTI->RTSR = EXTI_RTSR_TR11;
+  TIM3->ARR = 9;
+  TIM3->CCR1 = 9;
+  TIM3->PSC = 8;
+  TIM3->CCER = TIM_CCER_CC1E;
+  TIM3->CR1 = TIM_CR1_OPM;
+
+  CameraInit();
+  GPIOB->CRL |=  (GPIO_CRL_CNF6_Msk | GPIO_CRL_CNF7_Msk);
+
+  EXTI->IMR = EXTI_IMR_MR1 |
+		  	  EXTI_IMR_MR0;
+  EXTI->RTSR = EXTI_RTSR_TR1 |
+		  	   EXTI_RTSR_TR0;
 
   TIM2->DIER = TIM_DIER_TDE  |
 		  	   TIM_DIER_CC4DE;
-  TIM2->CCMR2 = TIM_CCMR2_OC3M_1 |
-		  	  	TIM_CCMR2_OC3M_0 |
+  TIM2->CCMR2 = TIM_CCMR2_OC3M_2 |
+		  	  	TIM_CCMR2_OC3M_1 |
 				TIM_CCMR2_CC4S_0;
   TIM2->CCER = TIM_CCER_CC3E |
 		  	   TIM_CCER_CC4E;
   TIM2->PSC = 0;
   TIM2->ARR = Reload;
-  TIM2->CCR3 = 0;
+  TIM2->CCR3 = 1;
   TIM2->CR1 = TIM_CR1_CEN;
 
-  DMA1_Channel6->CNDTR = 1280;
-  DMA1_Channel6->CPAR = (uint32_t) & (VGABuffer[1280]);
+  DMA1_Channel6->CNDTR = ImageWidth;
+  DMA1_Channel6->CPAR = (uint32_t) & (VGABuffer[ImageWidth]);
   DMA1_Channel6->CMAR = (uint32_t) & (VGABuffer);
   DMA1_Channel6->CCR = DMA_CCR_MEM2MEM |
 		  	  	  	   DMA_CCR_PL_1    |
 					   DMA_CCR_MINC    |
-					   DMA_CCR_PINC	   |
-					   DMA_CCR_TCIE;
+					   DMA_CCR_PINC;
 
-  DMA1_Channel7->CNDTR = 1280;
+  DMA1_Channel7->CNDTR = ImageWidth;
   DMA1_Channel7->CPAR = (uint32_t) & (GPIOA->IDR);
-  DMA1_Channel7->CMAR = (uint32_t) & (VGABuffer);
+  DMA1_Channel7->CMAR = (uint32_t) & (VGABuffer[ImageWidth]);
   DMA1_Channel7->CCR = DMA_CCR_PL_1 |
 		  	  	  	   DMA_CCR_PL_0 |
 					   DMA_CCR_MINC |
-					   DMA_CCR_HTIE |
 					   DMA_CCR_TCIE;
 
-  I2C1->CR2 = 0x1010;
-  I2C1->CCR = I2C_CCR_FS   |
-		  	  I2C_CCR_DUTY |
-		  	  (1 << I2C_CCR_CCR_Pos);
-  I2C1->TRISE = (3 << I2C_TRISE_TRISE_Pos);
-  I2C1->CR1 = I2C_CR1_PE;
-
-  CameraInit();
-
-  //XXX Continue here:
+//  I2C1->CR2 = 0x1010;
+//  I2C1->CCR = I2C_CCR_FS   |
+//		  	  I2C_CCR_DUTY |
+//		  	  (1 << I2C_CCR_CCR_Pos);
+//  I2C1->TRISE = (3 << I2C_TRISE_TRISE_Pos);
+//  I2C1->CR1 = I2C_CR1_PE;
 
 //  //Enabling IRQs:
-//  NVIC_EnableIRQ(DMA1_Channel2_IRQn);
-//  NVIC_EnableIRQ(DMA1_Channel3_IRQn);
-//  NVIC_EnableIRQ(DMA1_Channel4_IRQn);
-//  NVIC_EnableIRQ(DMA1_Channel5_IRQn);
-  NVIC_EnableIRQ(DMA1_Channel6_IRQn);
+  NVIC_EnableIRQ(EXTI0_IRQn);
+  NVIC_EnableIRQ(EXTI1_IRQn);
   NVIC_EnableIRQ(DMA1_Channel7_IRQn);
 
   /* USER CODE END 2 */
@@ -262,6 +326,19 @@ int main(void)
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
 
+  //XXX CHANGE FRAMESTART FROM BEING SET BY VS GOING HIGH TO:
+  //	WHEN VS GOES HIGH, SET A TIMER THAT COUNTS ~(20-30) CLOCKS BEFORE 1ST HREF. UPON COMPLETION, THE TIMER SETS FRAMESTART
+  while (!(FlagRegister & FrameStart));//change to if when adding this to loop
+  uint16_t RowCount = 0;
+  while (RowCount != ImageHeight)
+  {
+	  while (!(FlagRegister & RowStart));
+	  while (FlagRegister & RowStart);
+	  //Edge detection comes here:
+//	  if (RowCount != 0)/*Only begin after the first row ia sent by dma6*/;
+	  RowCount++;
+  }
+  FlagRegister &= ~FrameStart;
   while (1)
   {
 //	  if (FlagRegister & ProcessBegin)

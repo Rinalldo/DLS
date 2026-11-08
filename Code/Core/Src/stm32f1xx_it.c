@@ -43,20 +43,12 @@
 /* USER CODE BEGIN PV */
 
 //Maximum allocated byte value for UART and SPI
-#define UARTCount 20
-#define SPICount 20
+#define ImageWidth 1280
+#define ImageHeight 480
 
 //FlagRegister's Flag Definition
-#define ValidPacket 		(1 << 0)
-#define SPIResponseWait 	(1 << 1)
-#define CRCTransmit 		(1 << 2)
-#define SPIResponseReceived (1 << 3)
-#define TransmitE 			(1 << 4)
-#define TransmitF 			(1 << 5)
-#define Transmity 			(1 << 6)
-#define Transmite 			(1 << 7)
-#define TransmitY			(1 << 8)
-#define TransmitLF			(1 << 9)
+#define FrameStart		(1 << 0)
+#define RowStart		(1 << 1)
 
 //Flag Register
 extern volatile uint16_t FlagRegister;
@@ -76,32 +68,38 @@ extern uint8_t ImageBuffer[];
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
+//HREF
+void EXTI0_IRQHandler (void)
+{
+	DMA1_Channel7->CCR |= DMA_CCR_EN;
+	EXTI->PR = EXTI_PR_PR0;
+	FlagRegister |= RowStart;
+}
+
+//VSYNC
+void EXTI1_IRQHandler (void)
+{
+	EXTI->PR = EXTI_PR_PR1;
+	FlagRegister |= FrameStart;
+}
+
 void DMA1_Channel6_IRQHandler (void)
 {
-	if (DMA1->ISR & DMA_ISR_HTIF6)
-	{
-		DMA1->IFCR = DMA_IFCR_CHTIF6;
-		FlagRegister |= ProcessBegin;
-	}
-	else
-	{
-		DMA1->IFCR = DMA_IFCR_CTCIF6;
-		DMA1_Channel6->CCR &= ~DMA_CCR_EN;
-	}
+//	if (DMA1->ISR & DMA_ISR_HTIF6)
+//	{
+//		DMA1->IFCR = DMA_IFCR_CHTIF6;
+//	}
+//	else DMA1->IFCR = DMA_IFCR_CTCIF6;
 }
 
 void DMA1_Channel7_IRQHandler (void)
 {
-	if (DMA1->ISR & DMA_ISR_HTIF7)
-	{
-		DMA1->IFCR = DMA_IFCR_CHTIF7;
-		DMA1_Channel6->CCR |= DMA_CCR_EN;
-	}
-	else
-	{
-		DMA1->IFCR = DMA_IFCR_CTCIF7;
-		DMA1_Channel7->CCR &= ~DMA_CCR_EN;
-	}
+//	DMA1_Channel6->CNDTR = ImageWidth;
+//	DMA1_Channel6->CCR |= DMA_CCR_EN;
+	DMA1->IFCR = DMA_IFCR_CTCIF7;
+	DMA1_Channel7->CCR &= ~DMA_CCR_EN;
+	DMA1_Channel7->CNDTR = ImageWidth;
+	FlagRegister &= ~RowStart;
 }
 
 /* USER CODE END 0 */
