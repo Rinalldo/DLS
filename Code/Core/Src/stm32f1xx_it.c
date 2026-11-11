@@ -71,9 +71,19 @@ extern uint8_t ImageBuffer[];
 //HREF
 void EXTI0_IRQHandler (void)
 {
+//if (GPIOB->IDR & GPIO_IDR_IDR0){
+	TIM2->SR = (uint16_t) ~(TIM_SR_CC4OF | TIM_SR_CC4IF);
 	DMA1_Channel7->CCR |= DMA_CCR_EN;
+	TIM2->DIER |= TIM_DIER_CC4DE;
 	EXTI->PR = EXTI_PR_PR0;
 	FlagRegister |= RowStart;
+//}
+//else {
+//FlagRegister &= ~RowStart;
+//DMA1_Channel7->CCR &= ~DMA_CCR_EN;
+//DMA1_Channel7->CNDTR = ImageWidth * 2;
+//EXTI->PR = EXTI_PR_PR0;
+//}
 }
 
 //VSYNC
@@ -81,6 +91,7 @@ void EXTI1_IRQHandler (void)
 {
 	EXTI->PR = EXTI_PR_PR1;
 	FlagRegister |= FrameStart;
+//GPIOB->ODR ^= GPIO_ODR_ODR2;
 }
 
 void DMA1_Channel6_IRQHandler (void)
@@ -98,6 +109,7 @@ void DMA1_Channel7_IRQHandler (void)
 //	DMA1_Channel6->CCR |= DMA_CCR_EN;
 	DMA1->IFCR = DMA_IFCR_CTCIF7;
 	DMA1_Channel7->CCR &= ~DMA_CCR_EN;
+	TIM2->DIER &= ~TIM_DIER_CC4DE;
 	DMA1_Channel7->CNDTR = ImageWidth;
 	FlagRegister &= ~RowStart;
 }
